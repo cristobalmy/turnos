@@ -157,6 +157,11 @@ async function arrancar() {
     cargarPicos(),
   ]);
   const anioP = cargarAnio(new Date().getFullYear());
+  // También las anotaciones de los días alrededor de hoy (de ~2 meses antes a ~2 meses después), que es lo que
+  // necesitan el Resumen y el mes actual: así no hace falta otra espera a internet después de saber quién eres.
+  const hoy0 = new Date(), fd0 = x => fechaStr(x.getFullYear(), x.getMonth(), x.getDate());
+  const pre = { d0: fd0(new Date(hoy0.getFullYear(), hoy0.getMonth(), hoy0.getDate() - 62)), d1: fd0(new Date(hoy0.getFullYear(), hoy0.getMonth(), hoy0.getDate() + 62)) };
+  pre.p = sb.from("asignaciones").select("empleado_id,fecha,codigo").gte("fecha", pre.d0).lte("fecha", pre.d1).then(r => r);   // «.then» la lanza ya (y una sola vez)
   // Todo lo que no depende de otra cosa se pide a la vez (antes iba por turnos y la app tardaba más en abrir).
   const [e, c, cfg] = await Promise.all([
     sb.from("empleados").select("*").order("orden"),
@@ -179,7 +184,7 @@ async function arrancar() {
   const guardado = modoAdmin() && (S.distritos || []).find(d => String(d.id) === leerLS(DIST_KEY));
   ponerDistrito(Object.assign({ minimo_operativo: S.minimo, tercio: S.tercio }, guardado || miDistrito()));
   const t = new Date(); S.y = t.getFullYear(); S.m = t.getMonth(); S.sel = hoyStr();
-  const [[r1, r2]] = await Promise.all([previo, cargarMes(), cargarResumen(anioP)]);
+  const [[r1, r2]] = await Promise.all([previo, cargarMes(pre), cargarResumen(anioP, pre)]);
   S.anioMin = r1.data && r1.data[0] ? +r1.data[0].fecha.slice(0, 4) : S.y;
   S.anioMax = r2.data && r2.data[0] ? +r2.data[0].fecha.slice(0, 4) : S.y;
   cargarForms().then(() => { if (S.vista === "res") pintar(); });   // para el ⚡ del Taser en el Resumen
@@ -199,13 +204,22 @@ async function cargarPicos() {
   const pc = await sb.from("asignaciones").select("empleado_id,fecha").eq("codigo", "PICO").order("fecha", { ascending: false });
   if (!pc.error) S.picos = new Set((pc.data || []).map(x => x.empleado_id + "|" + x.fecha));
 }
+// Anotaciones entre dos fechas. Si ya hay una descarga más amplia empezada (pre, al abrir la app) que cubre esas fechas,
+// se recortan de ahí; si no la cubre, falló o pudo quedarse corta (el servidor da como mucho 1000 filas), se piden aparte.
+async function asigEntre(desde, hasta, pre) {
+  if (pre && desde >= pre.d0 && hasta <= pre.d1) {
+    const r = await pre.p;
+    if (!r.error && r.data.length < 1000) return { data: r.data.filter(x => x.fecha >= desde && x.fecha <= hasta), error: null };
+  }
+  return sb.from("asignaciones").select("empleado_id,fecha,codigo").gte("fecha", desde).lte("fecha", hasta);
+}
 // ---------- datos del mes ----------
-async function cargarMes() {
+async function cargarMes(pre) {
   const desde = fechaStr(S.y, S.m, 1), hasta = fechaStr(S.y, S.m, new Date(S.y, S.m + 1, 0).getDate());
   // Se carga un mes de margen a cada lado para saber cuántos días seguidos lleva cada ausencia (recomendación del tercio).
   const fd = x => fechaStr(x.getFullYear(), x.getMonth(), x.getDate());
   const ext0 = fd(new Date(S.y, S.m - 1, 1)), ext1 = fd(new Date(S.y, S.m + 2, 0));
-  const a = await sb.from("asignaciones").select("empleado_id,fecha,codigo").gte("fecha", ext0).lte("fecha", ext1);
+  const a = await asigEntre(ext0, ext1, pre);
   if (a.error) { toast("Error al cargar el mes"); return; }
   S.dias = diasRango(desde, hasta);
   S.diasExt = diasRango(ext0, ext1);
@@ -214,7 +228,7 @@ async function cargarMes() {
   // Hoy y mañana también (para la recomendación de pico), aunque se esté viendo otro mes.
   const t = new Date(), h0 = fechaStr(t.getFullYear(), t.getMonth(), t.getDate()), t2 = new Date(t.getFullYear(), t.getMonth(), t.getDate() + 1), h1 = fechaStr(t2.getFullYear(), t2.getMonth(), t2.getDate());
   if (!(h0 >= desde && h1 <= hasta)) {
-    const a2 = await sb.from("asignaciones").select("empleado_id,fecha,codigo").gte("fecha", h0).lte("fecha", h1);
+    const a2 = await asigEntre(h0, h1, pre);
     if (!a2.error) {
       for (const [f, t] of Object.entries(diasRango(h0, h1))) if (!(f in S.dias)) S.dias[f] = t;
       for (const x of a2.data) { const k = x.empleado_id + "|" + x.fecha; if (!(k in S.asig)) S.asig[k] = x.codigo; }
@@ -382,13 +396,13 @@ function bloqueFechas(k) {
 function bloqueActual() {
   return Math.floor((diasDesde2026(hoyStr()) - desfase(S.dist && S.dist.letra)) / 12);
 }
-// anioP: descarga del año ya empezada (al abrir la app se empieza antes, a la vez que tus datos).
-async function cargarResumen(anioP) {
+// anioP y pre: descargas ya empezadas al abrir la app (a la vez que tus datos), para no pedir lo mismo dos veces.
+async function cargarResumen(anioP, pre) {
   const k = bloqueActual(), mas = (f, n) => { const [y, m, d] = f.split("-").map(Number), t = new Date(y, m - 1, d + n); return fechaStr(t.getFullYear(), t.getMonth(), t.getDate()); };
   // se carga algo más de margen para saber cuántos días seguidos lleva cada ausencia
   const a = mas(bloqueFechas(k)[0], -30), b = mas(bloqueFechas(k + 1)[5], 30);
   const [, x] = await Promise.all([anioP || cargarAnio(new Date().getFullYear()),
-    sb.from("asignaciones").select("empleado_id,fecha,codigo").gte("fecha", a).lte("fecha", b)]);
+    asigEntre(a, b, pre)]);
   if (x.error) { toast("Error al cargar el resumen"); return; }
   R.dias = diasRango(a, b);
   R.asig = Object.fromEntries(x.data.map(r => [r.empleado_id + "|" + r.fecha, r.codigo]));
