@@ -20,24 +20,24 @@ rollback;
 
 begin; set local role authenticated; select set_config('request.jwt.claims','{"email":"intruso@x.es"}',true);
 select pg_temp.chk((select count(*) from asignaciones) = 0, 'una cuenta que no está en empleados ve 0 asignaciones');
-select pg_temp.chk(pg_temp.falla($$insert into asignaciones(empleado_id,fecha,codigo) values (4,'2026-11-01','AP')$$), 'y tampoco puede escribir');
+select pg_temp.chk(pg_temp.falla($$insert into asignaciones(empleado_id,fecha,codigo) values (4,'2027-11-01','AP')$$), 'y tampoco puede escribir');
 rollback;
 
 \echo == Agente (Gustavo, id 4)
 begin; set local role authenticated; select set_config('request.jwt.claims','{"email":"gustavo@t.es"}',true);
 select pg_temp.chk((select count(*) from asignaciones) = 985, 've todo el calendario');
-select pg_temp.chk(not pg_temp.falla($$insert into asignaciones(empleado_id,fecha,codigo,actualizado_por) values (4,'2026-11-01','V2',3)$$), 'puede poner un código en su propio día');
-select pg_temp.chk((select actualizado_por from asignaciones where empleado_id=4 and fecha='2026-11-01') = 4, 'no puede falsear quién hizo el cambio');
-select pg_temp.chk(pg_temp.falla($$insert into asignaciones(empleado_id,fecha,codigo) values (3,'2026-11-01','V2')$$), 'NO puede poner un código a otra persona');
-select pg_temp.chk(pg_temp.falla($$insert into asignaciones(empleado_id,fecha,codigo) values (4,'2026-11-02','PICO')$$), 'NO puede ponerse PICO');
-select pg_temp.chk(pg_temp.falla($$insert into asignaciones(empleado_id,fecha,codigo) values (4,'2026-11-02','DESP')$$), 'NO puede ponerse DESP');
+select pg_temp.chk(not pg_temp.falla($$insert into asignaciones(empleado_id,fecha,codigo,actualizado_por) values (4,'2027-11-01','V2',3)$$), 'puede poner un código en su propio día');
+select pg_temp.chk((select actualizado_por from asignaciones where empleado_id=4 and fecha='2027-11-01') = 4, 'no puede falsear quién hizo el cambio');
+select pg_temp.chk(pg_temp.falla($$insert into asignaciones(empleado_id,fecha,codigo) values (3,'2027-11-01','V2')$$), 'NO puede poner un código a otra persona');
+select pg_temp.chk(pg_temp.falla($$insert into asignaciones(empleado_id,fecha,codigo) values (4,'2027-11-02','PICO')$$), 'NO puede ponerse PICO');
+select pg_temp.chk(pg_temp.falla($$insert into asignaciones(empleado_id,fecha,codigo) values (4,'2027-11-02','DESP')$$), 'NO puede ponerse DESP');
 select pg_temp.chk(pg_temp.filas($$update asignaciones set codigo='AP' where empleado_id=4 and codigo='PICO'$$) = 0, 'NO puede cambiar un PICO que le pusieron');
 select pg_temp.chk(pg_temp.filas($$delete from asignaciones where empleado_id=4 and codigo='PICO'$$) = 0, 'NO puede borrarse un PICO');
 select pg_temp.chk(pg_temp.filas($$update asignaciones set codigo='AP' where empleado_id=3$$) = 0, 'NO puede modificar días de otra persona');
 select pg_temp.chk(pg_temp.filas($$delete from asignaciones where empleado_id=3$$) = 0, 'NO puede borrar días de otra persona');
-select pg_temp.chk(pg_temp.falla($$update asignaciones set empleado_id=3 where empleado_id=4 and fecha='2026-11-01'$$), 'NO puede pasar su día a otra persona');
-select pg_temp.chk(pg_temp.filas($$update asignaciones set codigo='AP' where empleado_id=4 and fecha='2026-11-01'$$) = 1, 'puede cambiar un código suyo normal');
-select pg_temp.chk(pg_temp.filas($$delete from asignaciones where empleado_id=4 and fecha='2026-11-01'$$) = 1, 'puede quitar un código suyo normal');
+select pg_temp.chk(pg_temp.falla($$update asignaciones set empleado_id=3 where empleado_id=4 and fecha='2027-11-01'$$), 'NO puede pasar su día a otra persona');
+select pg_temp.chk(pg_temp.filas($$update asignaciones set codigo='AP' where empleado_id=4 and fecha='2027-11-01'$$) = 1, 'puede cambiar un código suyo normal');
+select pg_temp.chk(pg_temp.filas($$delete from asignaciones where empleado_id=4 and fecha='2027-11-01'$$) = 1, 'puede quitar un código suyo normal');
 select pg_temp.chk(pg_temp.filas($$update empleados set rol='responsable' where nombre='Gustavo'$$) = 0, 'NO puede hacerse responsable');
 select pg_temp.chk(pg_temp.falla($$insert into codigos(codigo,descripcion,tipo,orden) values ('X','x','Especial',99)$$), 'NO puede crear códigos');
 select pg_temp.chk(pg_temp.filas($$update config set valor='1' where clave='minimo_operativo'$$) = 0, 'NO puede cambiar el mínimo operativo');
@@ -46,16 +46,16 @@ rollback;
 
 \echo == Quien no hace PICO
 begin; update empleados set hace_pico=false where nombre='Cristobal';
-select pg_temp.chk(pg_temp.falla($$insert into asignaciones(empleado_id,fecha,codigo) values (1,'2026-12-01','PICO')$$), 'no se puede poner PICO a quien no lo hace');
-select pg_temp.chk(not pg_temp.falla($$insert into asignaciones(empleado_id,fecha,codigo) values (1,'2026-12-01','V1')$$), 'pero sí otros códigos');
+select pg_temp.chk(pg_temp.falla($$insert into asignaciones(empleado_id,fecha,codigo) values (1,'2027-12-01','PICO')$$), 'no se puede poner PICO a quien no lo hace');
+select pg_temp.chk(not pg_temp.falla($$insert into asignaciones(empleado_id,fecha,codigo) values (1,'2027-12-01','V1')$$), 'pero sí otros códigos');
 rollback;
 
 \echo == Avisos al móvil
 begin; set local role authenticated; select set_config('request.jwt.claims','{"email":"gustavo@t.es"}',true);
 select pg_temp.chk(not pg_temp.falla($$insert into push_subs(endpoint,empleado_id,p256dh,auth) values ('https://push/g',4,'k','a')$$), 'puede apuntar su propio móvil');
 select pg_temp.chk(pg_temp.falla($$insert into push_subs(endpoint,empleado_id,p256dh,auth) values ('https://push/x',3,'k','a')$$), 'NO puede apuntar un móvil a nombre de otra persona');
-insert into asignaciones(empleado_id,fecha,codigo) values (4,'2026-11-03','V1');
-insert into asignaciones(empleado_id,fecha,codigo) values (4,'2026-11-04','V1');
+insert into asignaciones(empleado_id,fecha,codigo) values (4,'2027-11-03','V1');
+insert into asignaciones(empleado_id,fecha,codigo) values (4,'2027-11-04','V1');
 reset role;
 select pg_temp.chk((select count(*) from net.llamadas) = 2, 'cada cambio hecho en la app lanza la llamada de aviso');
 select pg_temp.chk((select body->>'hecho_por' from net.llamadas limit 1) = '4' and (select headers->>'x-aviso-secret' from net.llamadas limit 1) = 'secreto-de-prueba', 'la llamada lleva el autor y el secreto');
@@ -64,7 +64,7 @@ rollback;
 begin; set local role authenticated; select set_config('request.jwt.claims','{"email":"nacho@t.es"}',true);
 select pg_temp.chk((select count(*) from push_subs) = 0, 'nadie ve los móviles de los demás');
 rollback;
-begin; insert into asignaciones(empleado_id,fecha,codigo) values (4,'2026-11-05','V1');
+begin; insert into asignaciones(empleado_id,fecha,codigo) values (4,'2027-11-05','V1');
 select pg_temp.chk((select count(*) from net.llamadas) = 0, 'un cambio desde el panel de Supabase no genera aviso');
 rollback;
 
@@ -126,9 +126,9 @@ rollback;
 
 \echo == Responsable (Nacho, id 3)
 begin; set local role authenticated; select set_config('request.jwt.claims','{"email":"NACHO@t.es"}',true);
-select pg_temp.chk(not pg_temp.falla($$insert into asignaciones(empleado_id,fecha,codigo) values (4,'2026-11-02','PICO')$$), 'puede poner PICO a otra persona (el email no distingue mayúsculas)');
-select pg_temp.chk(pg_temp.filas($$update asignaciones set codigo='AP' where empleado_id=4 and fecha='2026-11-02'$$) = 1, 'puede cambiar días de otra persona');
-select pg_temp.chk(pg_temp.filas($$delete from asignaciones where empleado_id=4 and fecha='2026-11-02'$$) = 1, 'puede borrar días de otra persona');
+select pg_temp.chk(not pg_temp.falla($$insert into asignaciones(empleado_id,fecha,codigo) values (4,'2027-11-02','PICO')$$), 'puede poner PICO a otra persona (el email no distingue mayúsculas)');
+select pg_temp.chk(pg_temp.filas($$update asignaciones set codigo='AP' where empleado_id=4 and fecha='2027-11-02'$$) = 1, 'puede cambiar días de otra persona');
+select pg_temp.chk(pg_temp.filas($$delete from asignaciones where empleado_id=4 and fecha='2027-11-02'$$) = 1, 'puede borrar días de otra persona');
 select pg_temp.chk(pg_temp.filas($$update empleados set orden=orden where nombre='Gustavo'$$) = 1, 'puede gestionar empleados');
 select pg_temp.chk(pg_temp.filas($$update config set valor='6' where clave='minimo_operativo'$$) = 0, 'los ajustes comunes ya solo los cambia el administrador (desde 016)');
 rollback;
@@ -147,12 +147,12 @@ select pg_temp.chk((select turno from dias where fecha = '2027-01-01') = 'N', '1
 select pg_temp.chk((select count(*) from dias where fecha between '2027-01-01' and '2027-12-31') = 365, '2027 tiene 365 días');
 select pg_temp.chk((select count(*) from distritos where nombre = 'Usera-Villaverde') = 1 and (select count(*) from empleados where distrito_id is null) = 0, 'todos pertenecen a Usera-Villaverde');
 begin; set local role authenticated; select set_config('request.jwt.claims','{"email":"gustavo@t.es"}',true);
-select pg_temp.chk(not pg_temp.falla($$insert into notas(empleado_id,fecha,texto) values (4,'2026-11-10','curso')$$), 'puede apuntar una nota propia');
-select pg_temp.chk(pg_temp.falla($$insert into notas(empleado_id,fecha,texto) values (3,'2026-11-10','de otro')$$), 'no puede apuntar notas a otra persona');
+select pg_temp.chk(not pg_temp.falla($$insert into notas(empleado_id,fecha,texto) values (4,'2027-11-10','curso')$$), 'puede apuntar una nota propia');
+select pg_temp.chk(pg_temp.falla($$insert into notas(empleado_id,fecha,texto) values (3,'2027-11-10','de otro')$$), 'no puede apuntar notas a otra persona');
 select pg_temp.chk(not pg_temp.falla($$insert into calendario_tokens(empleado_id,token) values (4,'0123456789abcdef0123456789abcdef')$$), 'puede crear su enlace de calendario');
 select pg_temp.chk(pg_temp.falla($$insert into calendario_tokens(empleado_id,token) values (3,'fedcba9876543210fedcba9876543210')$$), 'no puede crear el de otro');
 rollback;
-begin; insert into notas(empleado_id,fecha,texto) values (4,'2026-11-10','secreta'); insert into calendario_tokens(empleado_id,token) values (4,'0123456789abcdef0123456789abcdef');
+begin; insert into notas(empleado_id,fecha,texto) values (4,'2027-11-10','secreta'); insert into calendario_tokens(empleado_id,token) values (4,'0123456789abcdef0123456789abcdef');
 set local role authenticated; select set_config('request.jwt.claims','{"email":"nacho@t.es"}',true);
 select pg_temp.chk(pg_temp.filas($$select 1 from notas$$) = 0, 'ni un responsable ve las notas de otros');
 select pg_temp.chk(pg_temp.filas($$select 1 from calendario_tokens$$) = 0, 'ni un responsable ve los enlaces de otros');

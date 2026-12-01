@@ -149,6 +149,14 @@ async function arrancar() {
   const { data: { session } } = await sb.auth.getSession();
   if (!session) return pantallaLogin();
   const email = (session.user.email || "").toLowerCase();
+  // Lo que no depende de quién eres (años del calendario, PICO hechos y el año en curso, que es lo que más pesa)
+  // se empieza a pedir ya, a la vez que tus datos, en lugar de esperar a tenerlos.
+  const previo = Promise.all([
+    sb.from("dias").select("fecha").order("fecha").limit(1),
+    sb.from("dias").select("fecha").order("fecha", { ascending: false }).limit(1),
+    cargarPicos(),
+  ]);
+  const anioP = cargarAnio(new Date().getFullYear());
   // Todo lo que no depende de otra cosa se pide a la vez (antes iba por turnos y la app tardaba más en abrir).
   const [e, c, cfg] = await Promise.all([
     sb.from("empleados").select("*").order("orden"),
@@ -171,11 +179,7 @@ async function arrancar() {
   const guardado = modoAdmin() && (S.distritos || []).find(d => String(d.id) === leerLS(DIST_KEY));
   ponerDistrito(Object.assign({ minimo_operativo: S.minimo, tercio: S.tercio }, guardado || miDistrito()));
   const t = new Date(); S.y = t.getFullYear(); S.m = t.getMonth(); S.sel = hoyStr();
-  const [r1, r2] = await Promise.all([
-    sb.from("dias").select("fecha").order("fecha").limit(1),
-    sb.from("dias").select("fecha").order("fecha", { ascending: false }).limit(1),
-    cargarPicos(), cargarMes(), cargarResumen(),
-  ]);
+  const [[r1, r2]] = await Promise.all([previo, cargarMes(), cargarResumen(anioP)]);
   S.anioMin = r1.data && r1.data[0] ? +r1.data[0].fecha.slice(0, 4) : S.y;
   S.anioMax = r2.data && r2.data[0] ? +r2.data[0].fecha.slice(0, 4) : S.y;
   cargarForms().then(() => { if (S.vista === "res") pintar(); });   // para el ⚡ del Taser en el Resumen
@@ -378,11 +382,12 @@ function bloqueFechas(k) {
 function bloqueActual() {
   return Math.floor((diasDesde2026(hoyStr()) - desfase(S.dist && S.dist.letra)) / 12);
 }
-async function cargarResumen() {
+// anioP: descarga del año ya empezada (al abrir la app se empieza antes, a la vez que tus datos).
+async function cargarResumen(anioP) {
   const k = bloqueActual(), mas = (f, n) => { const [y, m, d] = f.split("-").map(Number), t = new Date(y, m - 1, d + n); return fechaStr(t.getFullYear(), t.getMonth(), t.getDate()); };
   // se carga algo más de margen para saber cuántos días seguidos lleva cada ausencia
   const a = mas(bloqueFechas(k)[0], -30), b = mas(bloqueFechas(k + 1)[5], 30);
-  const [, x] = await Promise.all([cargarAnio(new Date().getFullYear()),
+  const [, x] = await Promise.all([anioP || cargarAnio(new Date().getFullYear()),
     sb.from("asignaciones").select("empleado_id,fecha,codigo").gte("fecha", a).lte("fecha", b)]);
   if (x.error) { toast("Error al cargar el resumen"); return; }
   R.dias = diasRango(a, b);
