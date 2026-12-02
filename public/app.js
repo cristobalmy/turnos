@@ -178,7 +178,8 @@ async function arrancar() {
   if (mc) S.minimo = +mc.valor || 6;
   const tc = (cfg.data || []).find(x => x.clave === "tercio");
   if (tc) S.tercio = +tc.valor || 4;
-  S.me = S.todos.find(x => (x.email || "").toLowerCase() === email) || null;
+  // también vale el correo de reserva (el administrador tiene uno, por si pierde el acceso al principal; migración 022)
+  S.me = S.todos.find(x => (x.email || "").toLowerCase() === email || (x.email_reserva || "").toLowerCase() === email) || null;
   if (!S.me) return sinAcceso("Tu cuenta no está autorizada en Tercio. Habla con un responsable.");
   if (S.me.clave_cambiada === false) return pantallaNuevaClave(true);
   const guardado = modoAdmin() && (S.distritos || []).find(d => String(d.id) === leerLS(DIST_KEY));

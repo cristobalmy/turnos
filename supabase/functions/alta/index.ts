@@ -38,9 +38,10 @@ Deno.serve(async (req) => {
   const { data: u } = await sb.auth.getUser(token);
   const miEmail = (u && u.user && u.user.email || "").toLowerCase();
   if (!miEmail) return responder({ error: "Inicia sesión de nuevo." }, 401);
-  const { data: todos } = await sb.from("empleados").select("id,nombre,email,admin,activo,distrito_id");
+  const { data: todos } = await sb.from("empleados").select("*");
   const porEmail = (em) => (todos || []).find((e) => (e.email || "").toLowerCase() === em);
-  const yo = porEmail(miEmail);
+  // el administrador puede entrar también con su correo de reserva (migración 022)
+  const yo = porEmail(miEmail) || (todos || []).find((e) => (e.email_reserva || "").toLowerCase() === miEmail);
   if (!yo || !yo.admin || !yo.activo) return responder({ error: "Solo el administrador puede dar de alta." }, 403);
 
   // 2) Datos
