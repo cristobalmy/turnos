@@ -1039,7 +1039,7 @@ function bloqueMiAnio(empId, y) {
       celdas.push(h("button", { class: cls, title: `${fechaSem(f)} · ${TURNO_NOMBRE[t] || "Libre"}${c ? " · " + c + (S.cods[c] && S.cods[c].descripcion ? " (" + S.cods[c].descripcion + ")" : "") : ""}`, onclick: () => irA(m, f) },
         h("span", {}, d), c ? h("i", {}, c) : null));
     }
-    return h("div", { class: "mmes" },
+    return h("div", { class: "mmes" + (y === +hoy.slice(0, 4) && m === +hoy.slice(5, 7) - 1 ? " mhoy" : "") },
       h("div", { class: "mtit2" }, nombre[0].toUpperCase() + nombre.slice(1),
         nv || np ? h("small", {}, [nv ? `${nv} vac` : null, np ? `${np} perm` : null].filter(Boolean).join(" · ")) : null),
       h("div", { class: "mgrid" }, ["L", "M", "X", "J", "V", "S", "D"].map(x => h("span", { class: "mds" }, x)), celdas));
@@ -1120,6 +1120,13 @@ function vistaCalendario() {
   const selector = h("div", { class: "calmodo", role: "tablist" }, boton("mes", "Mensual"), boton("anio", "Anual"));
   return h("div", {}, selector, S.calModo === "anio" ? vistaAnioCal() : vistaMes());
 }
+// «Hoy» en el calendario anual: vuelve al año en curso y lleva la vista al mes de hoy
+async function irHoyAnio() {
+  const anioHoy = +hoyStr().slice(0, 4);
+  if (S.infY !== anioHoy) { S.infY = anioHoy; await cargarAnio(anioHoy); pintar(); }
+  const m = $app.querySelector(".mmes.mhoy");
+  if (m) m.scrollIntoView({ behavior: "smooth", block: "center" });
+}
 function vistaAnioCal() {
   const y = S.infY, emp = S.infEmp;
   const cambiaAnio = async d => { S.infY += d; await cargarAnio(S.infY); pintar(); };
@@ -1129,7 +1136,8 @@ function vistaAnioCal() {
   return h("div", {},
     h("div", { class: "mes" },
       h("button", { disabled: y <= S.anioMin, onclick: () => cambiaAnio(-1) }, "‹"), h("b", {}, y),
-      h("button", { disabled: y >= S.anioMax, onclick: () => cambiaAnio(1) }, "›")),
+      h("button", { disabled: y >= S.anioMax, onclick: () => cambiaAnio(1) }, "›"),
+      h("button", { class: "hoybtn", title: "Ir al mes de hoy", onclick: irHoyAnio }, "Hoy")),
     sel,
     h("div", { class: "pag anchoanio" },
       h("h2", {}, emp === S.me.id ? "Mi año" : `Año de ${nombreEmp(emp)}`), bloqueMiAnio(emp, y)));

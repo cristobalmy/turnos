@@ -426,3 +426,21 @@ details.infplegable[open]>summary{margin-bottom:.5rem}
 .calmodo{display:flex;max-width:320px;margin:.7rem auto 0;background:var(--gris);border-radius:10px;padding:3px;gap:3px}
 .calmodo button{flex:1;border:0;background:none;color:var(--txt);font:inherit;font-weight:700;padding:.45rem .5rem;border-radius:8px;cursor:pointer}
 .calmodo button.on{background:var(--card);color:var(--azul2);box-shadow:0 1px 3px rgba(0,0,0,.15)}
+
+/* ---- pantalla de carga con la forma del Resumen (02/12, v83): se ve mientras abre, en vez de una pantalla vacía ---- */
+.esq-cab{height:calc(52px + env(safe-area-inset-top));background:var(--cab)}
+.esq-cuerpo{max-width:1400px;margin:0 auto;padding:1rem .9rem}
+.esq-tit,.esq-tabla i{background:linear-gradient(90deg,var(--gris) 25%,var(--linea) 50%,var(--gris) 75%);background-size:200% 100%;animation:esqBrillo 1.2s linear infinite;border-radius:8px}
+.esq-tit{height:1.1rem;width:40%;margin:.4rem 0 .8rem}
+.esq-tit.corta{width:25%;margin-top:1.4rem}
+.esq-tabla{display:grid;grid-template-columns:repeat(6,1fr);gap:.45rem}
+.esq-tabla i{display:block;height:2.4rem}
+@keyframes esqBrillo{from{background-position:200% 0}to{background-position:-200% 0}}
+@media (prefers-reduced-motion:reduce){.esq-tit,.esq-tabla i{animation:none}}
+
+/* ---- calendario: tu fila siempre con un fondo suave (02/12, v83); si tocas a otra persona, se resalta esa como antes ---- */
+:root{--yoA:#eaf2fd;--yoRayaA:#e8f0fb;--yoRayaB:#dbe6f6}
+:root[data-tema=oscuro]{--yoA:#15233a;--yoRayaA:#132036;--yoRayaB:#1a2a44}
+.cal:not(.conSel) tr.yo td:not(.sel){background:var(--yoA)}
+.cal:not(.conSel) tr.yo td.libre:not(.sel){background:repeating-linear-gradient(45deg,var(--yoRayaA),var(--yoRayaA) 4px,var(--yoRayaB) 4px,var(--yoRayaB) 8px)}
+.mmes.mhoy{border-color:var(--azul2);box-shadow:0 0 0 1px var(--azul2)}
