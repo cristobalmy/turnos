@@ -2,7 +2,7 @@
 import { readFileSync } from "node:fs";
 const trozo = (ruta, ini, fin) => readFileSync(new URL(ruta, import.meta.url), "utf8").split(ini)[1].split(fin)[0];
 const av = trozo("../supabase/functions/avisar/index.ts", "// ===== INICIO LÓGICA TERCIO (se prueba por separado) =====", "// ===== FIN LÓGICA TERCIO =====");
-const { lineaTercio, recomendarQuitar, turnoCiclo, diasCiclo } = new Function('function fechaCorta(f){const p=f.split("-");return Number(p[2])+"/"+Number(p[1]);}' + av + "; return { lineaTercio, recomendarQuitar, turnoCiclo, diasCiclo };")();
+const { tercioDelDia, lineaTercio, recomendarQuitar, turnoCiclo, diasCiclo } = new Function('function fechaCorta(f){const p=f.split("-");return Number(p[2])+"/"+Number(p[1]);}' + av + "; return { tercioDelDia, lineaTercio, recomendarQuitar, turnoCiclo, diasCiclo };")();
 const ics = trozo("../supabase/functions/calendario/index.ts", "// ===== INICIO LÓGICA ICS (se prueba por separado) =====", "// ===== FIN LÓGICA ICS =====");
 const { construirIcs } = new Function(ics + "; return { construirIcs };")();
 let fallos = 0;
@@ -87,5 +87,12 @@ const codsS = { ...codsV, SS: { tipo: "Ausencia Justificada" }, NAV: { tipo: "Au
 const asigS = { "1|2026-10-20": "SS", "2|2026-10-20": "NAV", "3|2026-10-20": "V1", "4|2026-10-20": "AP" };
 eq(recomendarQuitar(emps, codsS, asigS, dias, {}, "2026-10-20").map(x => x.e.nombre + " " + x.c), ["Gustavo AP", "Nacho V1"], "SS y NAV nunca salen para quitarse");
 eq(lineaTercio(emps, codsS, asigS, dias, {}, "2026-10-20", 2, true), "⚠️ Tercio superado el 20/10: 4 de 2. Deben quitarse 2: 1º Gustavo (AP), 2º Nacho (V1)", "SS y NAV sí cuentan en el tercio (4 de 2), pero no se recomienda quitarlos");
+
+// Tercio del día (02/12/2026): un tercio de los disponibles; quien tiene un código de «Otros» (Especial) no cuenta
+const once = Array.from({ length: 11 }, (_, i) => ({ id: i + 1, nombre: "P" + (i + 1), orden: i + 1 }));
+const codsE = { ...codsV, B: { tipo: "Especial" }, PUE: { tipo: "Especial" }, JUICIO: { tipo: "Tipo trabajo" } };
+eq(tercioDelDia(once, codsE, {}, "2026-12-03"), 3, "11 personas sin «Otros» → máximo 3");
+const asigE = { "2|2026-12-03": "PUE", "4|2026-12-03": "B", "6|2026-12-03": "PUE", "8|2026-12-03": "V2", "11|2026-12-03": "V2", "3|2026-12-03": "JUICIO" };
+eq(tercioDelDia(once, codsE, asigE, "2026-12-03"), 2, "11 personas con 3 de «Otros» (B, PUE) → 8 disponibles → máximo 2 (vacaciones y JUICIO sí cuentan como disponibles)");
 
 process.exit(fallos ? 1 : 0);

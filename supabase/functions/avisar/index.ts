@@ -51,6 +51,9 @@ function nivelQuitar(c) { return c === "V3" ? 2 : c === "V2" ? 3 : c === "V1" ? 
 // totales[id] = { p: días de AP + CJ + CH + JS disfrutados este año (un solo cómputo), v: días de vacaciones }; se usa el que corresponde al código.
 function diasDe(totales, id, c) { const t = totales[id] || {}; return (esVac(c) ? t.v : t.p) || 0; }
 // asig: "idEmpleado|fecha" -> código; dias: fecha -> turno (M T N S L)
+// Máximo de ausentes del día f (02/12/2026): la tercera parte de las personas disponibles ese día, hacia abajo.
+// Quien tiene un código de «Otros» (tipo Especial: B, PUE, IN, EX…) no cuenta como disponible (11 con 3 de «Otros» → 8 → 2).
+function tercioDelDia(emps, cods, asig, f) { return Math.floor(emps.filter((e) => { const c = asig[e.id + "|" + f]; return !(c && cods[c] && cods[c].tipo === "Especial"); }).length / 3); }
 function contarTercio(emps, cods, asig, f) { return emps.filter((e) => esAus(cods, asig[e.id + "|" + f])).length; }
 // Días de servicio seguidos de ausencia que incluyen el día f (los días libres del ciclo no cortan la racha).
 function rachaAusencia(cods, asig, dias, empId, f) {
@@ -184,8 +187,8 @@ async function tercioDelCambio(sb, cambios, emps, dist) {
   if (!fechas.length) return out;
   const { data: cd } = await sb.from("codigos").select("codigo,tipo");
   const cods = Object.fromEntries((cd || []).map((c) => [c.codigo, c]));
-  // Tercio: la tercera parte de las personas activas del distrito, redondeando hacia abajo (12 → 4, 11 → 3)
-  const tercio = emps.length ? Math.floor(emps.length / 3) : (dist.tercio || 4), misIds = emps.map((e) => e.id);
+  // Tercio: se calcula para cada día con la gente disponible (ver tercioDelDia)
+  const misIds = emps.map((e) => e.id);
   const desde = masDias(fechas[0], -30), hasta = masDias(fechas[fechas.length - 1], 30);
   const filas = await leerTodo(() => sb.from("asignaciones").select("empleado_id,fecha,codigo").in("empleado_id", misIds).gte("fecha", desde).lte("fecha", hasta).order("fecha").order("empleado_id"));
   const asig = Object.fromEntries(filas.map((x) => [x.empleado_id + "|" + x.fecha, x.codigo]));
@@ -196,6 +199,7 @@ async function tercioDelCambio(sb, cambios, emps, dist) {
   for (const r of pasadas) if (esAus(cods, r.codigo)) { const t = (totales[r.empleado_id] = totales[r.empleado_id] || { p: 0, v: 0 }); if (esVac(r.codigo)) t.v++; else if (["AP", "CJ", "CH", "JS"].includes(r.codigo)) t.p++; }
   for (const f of fechas.slice(0, 4)) {
     if (!["M", "T", "N"].includes(dias[f])) continue;   // el tercio solo cuenta en días de servicio
+    const tercio = tercioDelDia(emps, cods, asig, f);
     const a = lineaTercio(emps, cods, asig, dias, totales, f, tercio, false);
     if (!a) continue;
     out.todos.push(a);

@@ -275,6 +275,11 @@ function suscribir() {
 function enTercio(f) {
   return S.emps.filter(e => { const c = S.asig[e.id + "|" + f]; return c && S.cods[c] && S.cods[c].tipo === "Ausencia Justificada"; }).length;
 }
+// Máximo de ausentes del día f (decisión del 02/12/2026): la tercera parte de las personas
+// disponibles ese día, redondeando hacia abajo. Quien tiene un código de «Otros» (B, PUE, IN, EX, MUD, MATRI, P/M/L…) no cuenta
+// como disponible: 11 personas con 3 de «Otros» → 8 → máximo 2. Vacaciones y permisos sí cuentan como disponibles.
+const esOtro = c => !!(c && S.cods[c] && S.cods[c].tipo === "Especial");
+function tercioDia(f, A = S.asig) { return Math.floor(S.emps.filter(e => !esOtro(A[e.id + "|" + f])).length / 3); }
 function trabaja(empId, f) {
   const c = S.asig[empId + "|" + f];
   return !c || !!(S.cods[c] && S.cods[c].cuenta_como_trabajo);
@@ -383,7 +388,7 @@ function resumenDia() {
   return h("div", { class: "card" },
     h("div", {}, h("div", { class: "tit" }, titulo), h("span", { class: "pill" }, "Turno " + TURNO_NOMBRE[t].toLowerCase())),
     h("div", {}, h("div", { class: "grande " + (n < S.minimo ? "bajo" : "ok") }, `${n}/${S.emps.length}`), h("small", { class: "det" }, `trabajan (mín. ${S.minimo})`)),
-    h("div", {}, h("div", { class: "grande " + (enTercio(f) > S.tercio ? "bajo" : "ok") }, `${enTercio(f)}/${S.tercio}`), h("small", { class: "det" }, "tercio")),
+    h("div", {}, h("div", { class: "grande " + (enTercio(f) > tercioDia(f) ? "bajo" : "ok") }, `${enTercio(f)}/${tercioDia(f)}`), h("small", { class: "det" }, "tercio")),
     h("div", { class: "det" }, aus.length ? "Ausentes: " + aus.join(" · ") : "Nadie ausente.", extra.length ? h("div", {}, extra.join(" · ")) : null));
 }
 
@@ -469,7 +474,8 @@ const trabajaR = (id, f) => { const c = R.asig[id + "|" + f]; return !c || !!(S.
 function panelBloque(titulo, k, clase) {
   const fechas = bloqueFechas(k), hoy = hoyStr();
   const tercioR = f => S.emps.filter(e => { const c = R.asig[e.id + "|" + f]; return c && S.cods[c] && S.cods[c].tipo === "Ausencia Justificada"; }).length;
-  const hayQuitar = fechas.some(f => f >= hoy && tercioR(f) > S.tercio);
+  const maxR = f => tercioDia(f, R.asig);
+  const hayQuitar = fechas.some(f => f >= hoy && tercioR(f) > maxR(f));
   const fila = (etq, cls, celda) => h("tr", { class: cls }, h("th", {}, etq), fechas.map(f => celda(f)));
   const persona = (e, f, rayo) => { const c = R.asig[e.id + "|" + f], tz = rayo && taserDe(e.id);
     return h("li", {}, h("span", { class: "pn" }, e.nombre, tz ? h("span", { class: "rayo", title: "Habilitado " + tz }, "⚡") : null), c ? h("span", { class: "cod " + claseTipo(c) }, c) : null); };
@@ -493,14 +499,14 @@ function panelBloque(titulo, k, clase) {
       }),
       // Libran: número, el tercio (máx.) y debajo la lista de ausencias con su código
       fila("Libran", "rl rlib", f => { const qs = S.emps.filter(e => !trabajaR(e.id, f)), t = tercioR(f);
-        return h("td", {}, h("div", { class: "rcuenta " + (t > S.tercio ? "bajo" : "ok") }, qs.length, h("small", {}, `tercio ${t}/${S.tercio}`)),
+        return h("td", {}, h("div", { class: "rcuenta " + (t > maxR(f) ? "bajo" : "ok") }, qs.length, h("small", {}, `tercio ${t}/${maxR(f)}`)),
           h("ul", {}, qs.map(e => persona(e, f)))); }),
       fechas.some(f => S.notas[f]) ? fila("Mi nota", "rnota", f => h("td", {}, S.notas[f] ? h("small", {}, S.notas[f]) : "")) : null,
       hayQuitar ? fila("Quitarse", "rq", f => {
-        if (f < hoy || tercioR(f) <= S.tercio) return h("td", {});
+        if (f < hoy || tercioR(f) <= maxR(f)) return h("td", {});
         const r = recomendarQuitar(f); if (!r.length) return h("td", {});
         // Se nombra a tantas personas como sobran, por orden de preferencia
-        const sobran = tercioR(f) - S.tercio, fuera = r.slice(0, sobran), luego = r.slice(sobran), pl = n => n === 1 ? "" : "s";
+        const sobran = tercioR(f) - maxR(f), fuera = r.slice(0, sobran), luego = r.slice(sobran), pl = n => n === 1 ? "" : "s";
         return h("td", {}, h("small", {}, sobran > 1 ? `deben quitarse ${sobran}` : "recomendado"),
           fuera.map((x, i) => [h("div", {}, h("b", {}, `${i + 1}º ${x.e.nombre}`)),
             h("small", {}, `${x.c} · ${x.tot} día${pl(x.tot)} de ${esVac(x.c) ? "vacaciones" : "AP/CJ/CH/JS"} este año`)]),
@@ -563,6 +569,7 @@ function datosMes() {
   const serv = f => ["M", "T", "N"].includes(S.dias[f]);
   return { dias, titulo: `${S.dist.nombre} ${S.dist.turno} · ${MESES[S.m]} ${S.y}`, serv,
     tercio: dias.map(d => { const f = fechaStr(S.y, S.m, d); return serv(f) ? enTercio(f) : null; }),
+    maxTercio: dias.map(d => { const f = fechaStr(S.y, S.m, d); return serv(f) ? tercioDia(f) : null; }),
     trabajan: dias.map(d => { const f = fechaStr(S.y, S.m, d); return serv(f) ? S.emps.filter(e => trabaja(e.id, f)).length : null; }) };
 }
 function descargar(nombre, contenido, tipo) {
@@ -577,7 +584,7 @@ function exportarExcel() {
     fila([cel(D.titulo, "n"), ...D.dias.map(d => cel(DSEM[new Date(S.y, S.m, d).getDay()] + " " + d, "h"))]),
     fila([cel("Turno", "n"), ...D.dias.map(d => cel(tl(S.dias[fechaStr(S.y, S.m, d)]), "c"))]),
     ...S.emps.map(e => fila([cel(e.nombre, "n"), ...D.dias.map(d => { const c = S.asig[e.id + "|" + fechaStr(S.y, S.m, d)]; return cel(c || "", c ? "g" + grupoDe(c) : "c"); })])),
-    fila([cel(`Tercio (máx. ${S.tercio})`, "n"), ...D.tercio.map(n => n == null ? cel("–", "c") : cel(n, n > S.tercio ? "b" : "c"))]),
+    fila([cel("Tercio (ausentes/máx.)", "n"), ...D.tercio.map((n, i) => n == null ? cel("–", "c") : cel(n + "/" + D.maxTercio[i], n > D.maxTercio[i] ? "b" : "c"))]),
     fila([cel("Trabajan", "n"), ...D.trabajan.map(n => n == null ? cel("–", "c") : cel(n, n < S.minimo ? "b" : "c"))]),
   ];
   const est = (id, bg, fg, extra = "") => `<Style ss:ID="${id}"><Alignment ss:Horizontal="Center"/><Interior ss:Color="${bg}" ss:Pattern="Solid"/><Font ss:Color="${fg}"${extra}/></Style>`;
@@ -597,7 +604,7 @@ function exportarPDF() {
       h("tbody", {},
         h("tr", {}, h("th", {}, "Turno"), D.dias.map(d => h("td", {}, tl(S.dias[fechaStr(S.y, S.m, d)])))),
         S.emps.map(e => h("tr", {}, h("th", {}, e.nombre), D.dias.map(d => celdaCod(S.asig[e.id + "|" + fechaStr(S.y, S.m, d)])))),
-        h("tr", {}, h("th", {}, `Tercio (máx. ${S.tercio})`), D.tercio.map(n => h("td", { class: n != null && n > S.tercio ? "pbajo" : "" }, n == null ? "–" : n))),
+        h("tr", {}, h("th", {}, "Tercio (ausentes/máx.)"), D.tercio.map((n, i) => h("td", { class: n != null && n > D.maxTercio[i] ? "pbajo" : "" }, n == null ? "–" : n + "/" + D.maxTercio[i]))),
         h("tr", {}, h("th", {}, "Trabajan"), D.trabajan.map(n => h("td", { class: n != null && n < S.minimo ? "pbajo" : "" }, n == null ? "–" : n))))));
   document.body.append(doc);
   document.body.classList.add("imprimiendo");
@@ -637,11 +644,11 @@ function vistaMes() {
       return h("td", { class: "dia " + cls(d, f) + (S.rango && S.rango.emp.id === e.id && S.rango.desde === f ? " rinicio" : "") + (t === "S" || t === "L" ? " libre" : "") + (esPasado(f) && !S.me.admin ? " pasado" : "") + (e.id === S.me.id && S.notas[f] ? " nota" : ""), title: e.id === S.me.id && S.notas[f] ? S.notas[f] : null, onclick: () => tocarDia(e, f) },
         c ? h("span", { class: "cod " + claseTipo(c) }, c) : "");
     }))));
-  const filaTercio = h("tr", {}, h("th", { class: "nom", title: "Ausentes por vacaciones o permisos" }, `Tercio (máx. ${S.tercio})`), dias.map(d => {
+  const filaTercio = h("tr", {}, h("th", { class: "nom", title: "Ausentes por vacaciones o permisos / máximo del día (un tercio de los disponibles: no cuenta quien tiene un código de «Otros»)" }, "Tercio"), dias.map(d => {
     const f = fechaStr(S.y, S.m, d), t = S.dias[f];
     if (t !== "M" && t !== "T" && t !== "N") return h("td", { class: cls(d, f) }, "–");
-    const n = enTercio(f);
-    return h("td", { class: n > S.tercio ? "bajo" : "ok" }, n);
+    const n = enTercio(f), mx = tercioDia(f);
+    return h("td", { class: n > mx ? "bajo" : "ok" }, `${n}/${mx}`);
   }));
   const tfoot = h("tfoot", {}, filaTercio, h("tr", {}, h("th", { class: "nom" }, "Trabajan"), dias.map(d => {
     const f = fechaStr(S.y, S.m, d), t = S.dias[f];
@@ -677,14 +684,14 @@ function bloqueQuitar() {
   for (let d = 1; d <= nd; d++) {
     const f = fechaStr(S.y, S.m, d);
     if (f < hoy || !["M", "T", "N"].includes(S.dias[f])) continue;
-    const n = enTercio(f);
-    if (n <= S.tercio) continue;
-    const r = recomendarQuitar(f, S.asig, S.diasExt || S.dias), sobran = n - S.tercio;
+    const n = enTercio(f), mx = tercioDia(f);
+    if (n <= mx) continue;
+    const r = recomendarQuitar(f, S.asig, S.diasExt || S.dias), sobran = n - mx;
     const fuera = r.slice(0, sobran), luego = r.slice(sobran);
     lineas.push(h("div", { class: "pl" + (f === S.sel ? " sel" : ""), title: "Ver este día", onclick: () => { S.sel = f; pintar(); } },
       h("span", { class: "pe" }, `${DSEM[new Date(S.y, S.m, d).getDay()]} ${d}/${S.m + 1}`),
       h("span", { class: "pv" },
-        h("span", { class: "exceso" }, `${n} de ${S.tercio}`), " ",
+        h("span", { class: "exceso" }, `${n} de ${mx}`), " ",
         fuera.length ? [sobran > 1 ? `Deben quitarse ${sobran}: ` : "Debe quitarse: ",
           fuera.map((x, i) => [i ? ", " : "", h("b", {}, `${i + 1}º ${x.e.nombre}`), h("small", {}, ` (${x.c} · ${x.tot} día${pl(x.tot)} de ${esVac(x.c) ? "vacaciones" : "AP/CJ/CH/JS"} este año)`)])] : "sin candidatos",
         luego.length ? h("small", {}, " · luego " + luego.map((x, i) => `${sobran + i + 1}º ${x.e.nombre} (${x.c} · ${x.tot})`).join(", ")) : null)));
@@ -1246,7 +1253,7 @@ function crearDistrito(letra, zona) {
     h("div", { class: "nuevodist", style: "border:0;margin:0;padding:0" },
       h("label", {}, "Nombre", nombre),
       h("label", {}, "Mínimo de personas trabajando", minimo),
-      h("small", { class: "det" }, "El tercio (máximo de ausentes) se calcula solo: la tercera parte de las personas del distrito.")),
+      h("small", { class: "det" }, "El tercio (máximo de ausentes) se calcula solo cada día: la tercera parte de las personas disponibles ese día (no cuenta quien tiene un código de «Otros», como B o PUE).")),
     err, h("div", { class: "fila" }, h("button", { class: "btn sec", onclick: () => dlg.close() }, "Cancelar"), h("button", { class: "btn", onclick: crear }, "Crear distrito")));
   dlg.addEventListener("close", () => dlg.remove());
   document.body.append(dlg); dlg.showModal(); nombre.focus();
