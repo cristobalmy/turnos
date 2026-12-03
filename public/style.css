@@ -444,3 +444,7 @@ details.infplegable[open]>summary{margin-bottom:.5rem}
 .cal:not(.conSel) tr.yo td:not(.sel){background:var(--yoA)}
 .cal:not(.conSel) tr.yo td.libre:not(.sel){background:repeating-linear-gradient(45deg,var(--yoRayaA),var(--yoRayaA) 4px,var(--yoRayaB) 4px,var(--yoRayaB) 8px)}
 .mmes.mhoy{border-color:var(--azul2);box-shadow:0 0 0 1px var(--azul2)}
+
+/* calendario (03/12, v84): ningún código ensancha la columna. Cortos (V1, B…) igual que siempre; de 3 letras (PUE, NAV, MUD…) un poco más pequeños; de 4 o más (PICO, DESP, FORM, JUICIO, P/M/L…) pequeños. */
+.cal td:not(.libre) .cod.medio{font-size:.64rem;padding:2px 3px;min-width:0;letter-spacing:-.02em}
+.cal td .cod{max-width:34px;white-space:nowrap}

@@ -643,7 +643,7 @@ function vistaMes() {
     dias.map(d => {
       const f = fechaStr(S.y, S.m, d), c = S.asig[e.id + "|" + f], t = S.dias[f];
       return h("td", { class: "dia " + cls(d, f) + (S.rango && S.rango.emp.id === e.id && S.rango.desde === f ? " rinicio" : "") + (t === "S" || t === "L" ? " libre" : "") + (esPasado(f) && !S.me.admin ? " pasado" : "") + (e.id === S.me.id && S.notas[f] ? " nota" : ""), title: e.id === S.me.id && S.notas[f] ? S.notas[f] : null, onclick: () => tocarDia(e, f) },
-        c ? h("span", { class: "cod " + claseTipo(c) + (c.length > 4 ? " largo" : "") }, c) : "");
+        c ? h("span", { class: "cod " + claseTipo(c) + (c.length >= 4 ? " largo" : c.length === 3 ? " medio" : "") }, c) : "");
     }))));
   const filaTercio = h("tr", {}, h("th", { class: "nom", title: "Ausentes por vacaciones o permisos / máximo del día (un tercio de los disponibles: no cuenta quien tiene un código de «Otros»)" }, "Tercio"), dias.map(d => {
     const f = fechaStr(S.y, S.m, d), t = S.dias[f];
