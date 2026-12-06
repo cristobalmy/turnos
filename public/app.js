@@ -245,7 +245,9 @@ async function refrescar() {
   if (!cambioDia && Date.now() - S.ultimaCarga < 5 * 60 * 1000) return;
   S.ultimaCarga = Date.now(); S.diaCarga = hoyStr();
   if (cambioDia) { const t = new Date(); S.y = t.getFullYear(); S.m = t.getMonth(); S.sel = hoyStr(); S.yaScroll = false; }
-  await Promise.all([cargarMes(), cargarResumen(), cargarPicos()]);
+  // También la lista de códigos: si se añade uno nuevo (como V el 06/12), aparece sin tener que cerrar la app.
+  const codigosP = sb.from("codigos").select("*").order("orden").then(c => { if (!c.error && c.data.length) S.cods = Object.fromEntries(c.data.map(x => [x.codigo, x])); });
+  await Promise.all([cargarMes(), cargarResumen(), cargarPicos(), codigosP]);
   if (S.vista === "cal" || S.vista === "res") pintar();
 }
 document.addEventListener("visibilitychange", refrescar);
