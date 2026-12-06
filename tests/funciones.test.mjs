@@ -2,7 +2,7 @@
 import { readFileSync } from "node:fs";
 const trozo = (ruta, ini, fin) => readFileSync(new URL(ruta, import.meta.url), "utf8").split(ini)[1].split(fin)[0];
 const av = trozo("../supabase/functions/avisar/index.ts", "// ===== INICIO LÓGICA TERCIO (se prueba por separado) =====", "// ===== FIN LÓGICA TERCIO =====");
-const { tercioDelDia, lineaTercio, recomendarQuitar, turnoCiclo, diasCiclo } = new Function('function fechaCorta(f){const p=f.split("-");return Number(p[2])+"/"+Number(p[1]);}' + av + "; return { tercioDelDia, lineaTercio, recomendarQuitar, turnoCiclo, diasCiclo };")();
+const { tercioDelDia, lineaTercio, recomendarQuitar, turnoCiclo, diasCiclo, bloqueDe } = new Function('function fechaCorta(f){const p=f.split("-");return Number(p[2])+"/"+Number(p[1]);}' + av + "; return { tercioDelDia, lineaTercio, recomendarQuitar, turnoCiclo, diasCiclo, bloqueDe };")();
 const ics = trozo("../supabase/functions/calendario/index.ts", "// ===== INICIO LÓGICA ICS (se prueba por separado) =====", "// ===== FIN LÓGICA ICS =====");
 const { construirIcs } = new Function(ics + "; return { construirIcs };")();
 let fallos = 0;
@@ -35,6 +35,14 @@ eq(lineaTercio(emps, cods, asig, dias, totales, "2026-10-20", 3, true), "⚠️ 
 eq(lineaTercio(emps, cods, asig, dias, totales, "2026-10-20", 5, true), null, "con tercio 5 y 5 personas no se supera");
 eq(lineaTercio(emps, cods, asig, dias, totales, "2026-10-21", 4, true), null, "un día con pocas ausencias no avisa");
 const codsJS = { ...cods, JS: { tipo: "Ausencia Justificada" } };
+// Desde 2027, un solo código V: primero se quitan los permisos; después las V, antes quien más turnos de vacaciones lleva y, con los mismos turnos, quien más días.
+const codsN = { V: { tipo: "Ausencia Justificada" }, AP: { tipo: "Ausencia Justificada" } };
+const asigN = { "1|2027-03-10": "V", "2|2027-03-10": "V", "3|2027-03-10": "V", "4|2027-03-10": "V", "5|2027-03-10": "AP" };
+const totN = { 1: { v: 9, t: 2 }, 2: { v: 12, t: 2 }, 3: { v: 3, t: 3 }, 4: { v: 6, t: 1 }, 5: { p: 1 } };
+eq(recomendarQuitar(emps, codsN, asigN, {}, totN, "2027-03-10").map(x => x.e.nombre), ["Alfonso", "Nacho", "Cristina", "Cristobal", "Gustavo"],
+  "V (2027): primero el permiso; después quien más turnos de V (3), con 2 turnos quien más días (12 antes que 9) y por último 1 turno");
+eq([bloqueDe("2026-12-28", "D") === bloqueDe("2027-01-01", "D"), bloqueDe("2027-01-01", "D") === bloqueDe("2027-01-08", "D")], [true, false],
+  "turno de vacaciones: los días del mismo turno de trabajo del ciclo cuentan como 1 turno; el siguiente turno es otro");
 const asigJS = { "1|2026-10-20": "JS", "2|2026-10-20": "V1", "3|2026-10-20": "CJ", "4|2026-10-20": "AP" };
 eq(recomendarQuitar(emps, codsJS, asigJS, dias, {}, "2026-10-20").map(x => x.c), ["JS", "CJ", "AP", "V1"], "JS: va con AP/CJ/CH (a igualdad de días, orden de la lista) y antes que las vacaciones");
 // rachas que saltan los días libres del ciclo: S/L no cortan

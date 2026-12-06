@@ -432,10 +432,16 @@ async function cargarAnio(y) {
   return rows;
 }
 const esAus = c => !!(c && S.cods[c] && S.cods[c].tipo === "Ausencia Justificada");
-const esVac = c => ["V1", "V2", "V3"].includes(c);
+// Vacaciones: hasta el 31/12/2026, V1, V2 y V3; desde el 1/1/2027, un solo código V (decisión del 06/12/2026).
+// Las V1, V2 y V3 ya puestas se quedan como están.
+const CAMBIO_V = "2027-01-01", VIEJAS_V = ["V1", "V2", "V3"];
+const esVac = c => c === "V" || VIEJAS_V.includes(c);
+// Qué códigos de vacaciones se pueden elegir para un día; en «Varios días» que cruzan al año nuevo, V1/V2/V3 se guardan como V desde el 1/1.
+const codigoVigente = (c, f) => VIEJAS_V.includes(c) ? f < CAMBIO_V : c === "V" ? f >= CAMBIO_V : true;
+const codigoParaDia = (c, f) => VIEJAS_V.includes(c) && f >= CAMBIO_V ? "V" : c;
 // Al superar el tercio se quitan primero los permisos (AP, CJ, CH, JS…; SS y NAV nunca), todos al mismo nivel,
-// y por último las vacaciones, que entre ellas tienen prioridad V1 sobre V2 y V2 sobre V3 (se quita antes V3).
-const nivelQuitar = c => ({ V3: 2, V2: 3, V1: 4 })[c] ?? 0;
+// y por último las vacaciones: hasta 2026, V3, luego V2 y por último V1; desde 2027, las V (ver recomendarQuitar).
+const nivelQuitar = c => ({ V: 1, V3: 2, V2: 3, V1: 4 })[c] ?? 0;
 // Días ya disfrutados (anteriores a hoy) en el año actual, contados aparte: para las vacaciones, los días de vacaciones;
 // para el resto, el cómputo total de AP + CJ + CH + JS (quien más ha librado por estos días se quita antes).
 const CUENTA_PERM = ["AP", "CJ", "CH", "JS"];
@@ -443,6 +449,17 @@ function diasCogidos(empId, c) {
   const hoy = hoyStr(), y = +hoy.slice(0, 4), cuenta = esVac(c) ? esVac : (x => CUENTA_PERM.includes(x));
   return (S.infAnio[y] || []).filter(r => r.empleado_id === empId && r.fecha < hoy && cuenta(r.codigo)).length;
 }
+// Turnos de vacaciones (código V) ya disfrutados este año: cada turno de trabajo del ciclo (sus 2 mañanas, 2 tardes y 2 noches)
+// con al menos un día de V cuenta como 1 turno, aunque no se coja entero.
+function turnosCogidos(empId) {
+  const hoy = hoyStr(), y = +hoy.slice(0, 4), off = desfase(S.dist && S.dist.letra), t = new Set();
+  for (const r of S.infAnio[y] || []) if (r.empleado_id === empId && r.fecha < hoy && r.codigo === "V") t.add(Math.floor((diasDesde2026(r.fecha) - off) / 12));
+  return t.size;
+}
+// Texto que acompaña a cada persona en «quién debe quitarse».
+const detQuitar = x => { const pl = n => n === 1 ? "" : "s"; return x.c === "V"
+  ? `V · ${x.tur} turno${pl(x.tur)} y ${x.tot} día${pl(x.tot)} de vacaciones este año`
+  : `${x.c} · ${x.tot} día${pl(x.tot)} de ${esVac(x.c) ? "vacaciones" : "AP/CJ/CH/JS"} este año`; };
 // Días de servicio seguidos de ausencia que incluyen el día f (los días libres del ciclo no cortan la racha).
 function rachaAusencia(empId, f, A = R.asig, D = R.dias) {
   const mas = (n) => { const [y, m, d] = f.split("-").map(Number), t = new Date(y, m - 1, d + n); return fechaStr(t.getFullYear(), t.getMonth(), t.getDate()); };
@@ -465,9 +482,10 @@ const SIN_QUITAR = ["SS", "NAV"];
 function recomendarQuitar(f, A = R.asig, D = R.dias) {
   const lista = S.emps.filter(e => esAus(A[e.id + "|" + f]) && !SIN_QUITAR.includes(A[e.id + "|" + f])).map(e => {
     const c = A[e.id + "|" + f];
-    return { e, c, vac: nivelQuitar(c), racha: rachaAusencia(e.id, f, A, D), tot: diasCogidos(e.id, c) };
+    return { e, c, vac: nivelQuitar(c), racha: rachaAusencia(e.id, f, A, D), tot: diasCogidos(e.id, c), tur: c === "V" ? turnosCogidos(e.id) : 0 };
   });
-  lista.sort((a, b) => a.vac - b.vac || b.tot - a.tot || a.e.orden - b.e.orden);
+  // V (desde 2027): primero quien más turnos de vacaciones lleva; con los mismos turnos, quien más días.
+  lista.sort((a, b) => a.vac - b.vac || b.tur - a.tur || b.tot - a.tot || a.e.orden - b.e.orden);
   return lista;
 }
 const trabajaR = (id, f) => { const c = R.asig[id + "|" + f]; return !c || !!(S.cods[c] && S.cods[c].cuenta_como_trabajo); };
@@ -510,7 +528,7 @@ function panelBloque(titulo, k, clase) {
         const sobran = tercioR(f) - maxR(f), fuera = r.slice(0, sobran), luego = r.slice(sobran), pl = n => n === 1 ? "" : "s";
         return h("td", {}, h("small", {}, sobran > 1 ? `deben quitarse ${sobran}` : "recomendado"),
           fuera.map((x, i) => [h("div", {}, h("b", {}, `${i + 1}º ${x.e.nombre}`)),
-            h("small", {}, `${x.c} · ${x.tot} día${pl(x.tot)} de ${esVac(x.c) ? "vacaciones" : "AP/CJ/CH/JS"} este año`)]),
+            h("small", {}, detQuitar(x))]),
           luego.length ? h("small", {}, "luego " + luego.map((y, i) => `${sobran + i + 1}º ${y.e.nombre}`).join(", ")) : null);
       }) : null));
   return h("section", { class: "bloque " + clase },
@@ -694,12 +712,12 @@ function bloqueQuitar() {
       h("span", { class: "pv" },
         h("span", { class: "exceso" }, `${n} de ${mx}`), " ",
         fuera.length ? [sobran > 1 ? `Deben quitarse ${sobran}: ` : "Debe quitarse: ",
-          fuera.map((x, i) => [i ? ", " : "", h("b", {}, `${i + 1}º ${x.e.nombre}`), h("small", {}, ` (${x.c} · ${x.tot} día${pl(x.tot)} de ${esVac(x.c) ? "vacaciones" : "AP/CJ/CH/JS"} este año)`)])] : "sin candidatos",
+          fuera.map((x, i) => [i ? ", " : "", h("b", {}, `${i + 1}º ${x.e.nombre}`), h("small", {}, ` (${detQuitar(x)})`)])] : "sin candidatos",
         luego.length ? h("small", {}, " · luego " + luego.map((x, i) => `${sobran + i + 1}º ${x.e.nombre} (${x.c} · ${x.tot})`).join(", ")) : null)));
   }
   return h("div", { class: "picoreco quitareco" }, h("div", { class: "pt" }, "Tercio superado: quién debe quitarse"),
     lineas.length ? lineas : h("div", { class: "pl" }, h("span", { class: "pv" }, S.y === +hoy.slice(0, 4) && S.m === +hoy.slice(5, 7) - 1 ? "Ningún día que queda de este mes supera el tercio." : "Ningún día de este mes supera el tercio.")),
-    h("small", { class: "det" }, "Solo días de hoy en adelante. Orden para quitarse: AP, CJ, CH y JS (todos igual); después V3, V2 y por último V1. SS y NAV cuentan en el tercio pero no salen aquí (su orden lo pone el equipo). Dentro de cada uno, primero quien más días lleva este año: AP + CJ + CH + JS se suman en un solo cómputo; las vacaciones se cuentan aparte. El número entre paréntesis son esos días. Toca un día para ver su resumen."));
+    h("small", { class: "det" }, "Solo días de hoy en adelante. Orden para quitarse: AP, CJ, CH y JS (todos igual); después las vacaciones (hasta 2026: V3, V2 y por último V1; desde 2027, V). SS y NAV cuentan en el tercio pero no salen aquí (su orden lo pone el equipo). Dentro de cada uno, primero quien más días lleva este año: AP + CJ + CH + JS se suman en un solo cómputo; las vacaciones se cuentan aparte. Con V, primero quien más turnos de vacaciones lleva y, con los mismos turnos, quien más días. Entre paréntesis, esos turnos y días. Toca un día para ver su resumen."));
 }
 
 const GRUPOS = [["a", "Vacaciones y permisos"], ["t", "Trabajo"], ["m", "Modificadores"], ["e", "Otros"]];
@@ -747,9 +765,9 @@ function tocarDia(e, f) {
   abrirEdicion(e, a, b);
 }
 // Desplegables de códigos: un apartado por grupo; se abre el del código actual y, al abrir uno, se cierran los demás.
-function seccionesCodigos(emp, actual, elegir) {
+function seccionesCodigos(emp, actual, elegir, f) {
   const lista = GRUPOS.map(([tipo, titulo]) => {
-    const cs = Object.values(S.cods).filter(c => !c.oculto && grupoDe(c.codigo) === tipo && (esResp() || !c.solo_responsables) && !(c.codigo === "PICO" && emp.hace_pico === false));
+    const cs = Object.values(S.cods).filter(c => !c.oculto && (c.codigo === actual || !f || codigoVigente(c.codigo, f)) && grupoDe(c.codigo) === tipo && (esResp() || !c.solo_responsables) && !(c.codigo === "PICO" && emp.hace_pico === false));
     if (!cs.length) return null;
     const det = h("details", { class: "grupo g-" + tipo, open: cs.some(c => c.codigo === actual) },
       h("summary", {}, h("span", { class: "gpunto" }), titulo, h("small", {}, String(cs.length))),
@@ -778,7 +796,7 @@ function abrirEdicion(emp, f, hasta) {
       h("div", {}, h("h3", {}, emp.nombre), h("p", { class: "sub" }, `${DLARGO[new Date(y, m - 1, d).getDay()]} ${d}/${m}/${y} · turno ${TURNO_NOMBRE[S.dias[f]] ? TURNO_NOMBRE[S.dias[f]].toLowerCase() : "?"}`)),
       h("button", { class: "btn mini varios", title: "Elegir hasta qué día", onclick: () => { S.rango = { emp, desde: f }; dlg.close(); toast(`Ahora toca el último día en la fila de ${emp.nombre}`, 3000); } }, h("span", { class: "vi" }, "📅"), "Varios días")),
     cand.length ? h("div", { class: "cand" }, "Candidatos a PICO (libres con su binomio ausente): " + cand.map(c => c.nombre).join(", ")) : null,
-    h("div", { class: "contenido" }, seccionesCodigos(emp, actual, elegir)),
+    h("div", { class: "contenido" }, seccionesCodigos(emp, actual, elegir, f)),
     emp.id === S.me.id ? bloqueNota(f) : null,
     h("div", { class: "fila" },
       h("button", { class: "btn sec", onclick: () => dlg.close() }, "Cerrar"),
@@ -803,23 +821,23 @@ function abrirEdicionRango(emp, desde, hasta) {
   const conCodigo = dias.filter(f => S.asig[emp.id + "|" + f]);
   const elegir = async (codigo, btn) => {
     let objetivo = dias;
-    const distintos = dias.filter(f => S.asig[emp.id + "|" + f] && S.asig[emp.id + "|" + f] !== codigo);
+    const distintos = dias.filter(f => S.asig[emp.id + "|" + f] && S.asig[emp.id + "|" + f] !== codigoParaDia(codigo, f));
     if (codigo && distintos.length) {
       const lista = distintos.map(f => `${fechaSem(f)} (${S.asig[emp.id + "|" + f]})`).join(", ");
       if (!confirm(`${distintos.length} día${pl(distintos.length)} ya tiene${distintos.length === 1 ? "" : "n"} otro código: ${lista}.\n\nAceptar = sustituirlo${distintos.length === 1 ? "" : "s"} por ${codigo}\nCancelar = dejarlo${distintos.length === 1 ? "" : "s"} como está${distintos.length === 1 ? "" : "n"}`))
         objetivo = dias.filter(f => !distintos.includes(f));
     }
-    if (codigo) objetivo = objetivo.filter(f => S.asig[emp.id + "|" + f] !== codigo);
+    if (codigo) objetivo = objetivo.filter(f => S.asig[emp.id + "|" + f] !== codigoParaDia(codigo, f));
     else objetivo = objetivo.filter(f => S.asig[emp.id + "|" + f]);
     if (!objetivo.length) { dlg.close(); toast("No había nada que cambiar"); return; }
     btn.disabled = true; msg.textContent = "Guardando…";
     const { error } = codigo
-      ? await sb.from("asignaciones").upsert(objetivo.map(f => ({ empleado_id: emp.id, fecha: f, codigo })), { onConflict: "empleado_id,fecha" })
+      ? await sb.from("asignaciones").upsert(objetivo.map(f => ({ empleado_id: emp.id, fecha: f, codigo: codigoParaDia(codigo, f) })), { onConflict: "empleado_id,fecha" })
       : await sb.from("asignaciones").delete().eq("empleado_id", emp.id).in("fecha", objetivo);
     if (error) { btn.disabled = false; msg.textContent = "No se pudo guardar: " + error.message; return; }
     for (const f of objetivo) {
       const k = emp.id + "|" + f;
-      if (codigo) { S.asig[k] = codigo; R.asig[k] = codigo; } else { delete S.asig[k]; delete R.asig[k]; }
+      if (codigo) { S.asig[k] = R.asig[k] = codigoParaDia(codigo, f); } else { delete S.asig[k]; delete R.asig[k]; }
       if (S.picos) { if (codigo === "PICO") S.picos.add(k); else S.picos.delete(k); }
     }
     dlg.close();
@@ -834,7 +852,7 @@ function abrirEdicionRango(emp, desde, hasta) {
     h("p", { class: "sub rango" }, h("b", {}, `${fechaSem(desde)} → ${fechaSem(hasta)}`), ` · ${dias.length} día${pl(dias.length)} de servicio`),
     h("div", { class: "rdias" }, dias.map(f => h("span", { class: "rd" + (S.asig[emp.id + "|" + f] ? " con" : "") }, fechaSem(f), S.asig[emp.id + "|" + f] ? h("small", {}, " " + S.asig[emp.id + "|" + f]) : null))),
     avisos.length ? h("small", { class: "det" }, avisos.join(" ")) : null,
-    h("div", { class: "contenido" }, seccionesCodigos(emp, "", elegir)),
+    h("div", { class: "contenido" }, seccionesCodigos(emp, "", elegir, desde)),
     msg,
     h("div", { class: "fila" },
       h("button", { class: "btn sec", onclick: () => dlg.close() }, "Cerrar"),
@@ -1178,7 +1196,7 @@ function vistaInformes() {
       plegable("dias", S.infEmp === S.me.id ? "Mis días" : `Días de ${nombreEmp(S.infEmp)}`, esResp() ? null : h("p", { class: "sub" }, S.me.nombre),
         h("p", { class: "sub" }, "Solo cuentan los días ya pasados."),
         h("div", { class: "itot" }, [
-          [["CH", "CJ", "JS"], "CH · CJ · JS"], [["V1", "V2", "V3"], "Vacaciones"], [["AP"], "AP"], [["SS", "NAV"], "Semana Santa y Navidad"],
+          [["CH", "CJ", "JS"], "CH · CJ · JS"], [["V", "V1", "V2", "V3"], "Vacaciones"], [["AP"], "AP"], [["SS", "NAV"], "Semana Santa y Navidad"],
         ].map(([cs, etq]) => h("div", {}, h("b", {}, propias.filter(r => cs.includes(r.codigo)).length), h("small", {}, etq)))),
         h("h4", { class: "itit" }, "Días trabajados"),
         h("div", { class: "itot trab" }, trabajadosAnio(S.infEmp, S.infY, propias, hoy)),

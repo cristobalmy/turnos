@@ -45,6 +45,8 @@ $P -f supabase/migracion_021_lectura_rapida.sql >/dev/null
 $P -f supabase/migracion_021_deshacer.sql >/dev/null         # deshacerla debe funcionar
 $P -f supabase/migracion_021_lectura_rapida.sql >/dev/null
 $P -f supabase/migracion_021_lectura_rapida.sql >/dev/null   # repetirla no debe dar error
+$P -f supabase/migracion_023_codigo_v.sql >/dev/null
+$P -f supabase/migracion_023_codigo_v.sql >/dev/null       # repetirla no debe dar error
 $P -f tests/after_schema.sql
 $P -f tests/rls_scenarios.sql 2>&1 | grep -E "^(==|NOTICE|psql|ERROR)" | sed 's/^NOTICE:  //' | tee /tmp/rls_out.txt
 $P -f tests/stub_net_respuestas.sql >/dev/null
