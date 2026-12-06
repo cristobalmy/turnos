@@ -48,14 +48,9 @@ function esAus(cods, c) { return !!(c && cods[c] && cods[c].tipo === "Ausencia J
 // Vacaciones: hasta el 31/12/2026, V1, V2 y V3; desde el 1/1/2027, un solo código V (decisión del 06/12/2026).
 function esVac(c) { return c === "V" || c === "V1" || c === "V2" || c === "V3"; }
 // Orden para quitarse: permisos (AP, CJ, CH, JS…; SS y NAV nunca salen), todos al mismo nivel, y por último vacaciones:
-// hasta 2026, V3, V2 y V1; desde 2027, V (primero quien más turnos de vacaciones lleva y, con los mismos turnos, quien más días).
+// hasta 2026, V3, V2 y V1; desde 2027, V (primero quien más días de vacaciones lleva).
 function nivelQuitar(c) { return c === "V" ? 1 : c === "V3" ? 2 : c === "V2" ? 3 : c === "V1" ? 4 : 0; }
-// Número de turno del ciclo (bloque de 12 días) al que pertenece la fecha f: cada turno de trabajo con algún día de V cuenta como 1 turno de vacaciones.
-function bloqueDe(f, letra) {
-  const p = f.split("-").map(Number), n = Math.round((Date.UTC(p[0], p[1] - 1, p[2]) - Date.UTC(2026, 0, 1)) / 864e5);
-  return Math.floor((n - 2 * ("ABCDEF".indexOf(letra || "D") - 3)) / 12);
-}
-// totales[id] = { p: días de AP + CJ + CH + JS disfrutados este año (un solo cómputo), v: días de vacaciones, t: turnos con V }; se usa el que corresponde al código.
+// totales[id] = { p: días de AP + CJ + CH + JS disfrutados este año (un solo cómputo), v: días de vacaciones }; se usa el que corresponde al código.
 function diasDe(totales, id, c) { const t = totales[id] || {}; return (esVac(c) ? t.v : t.p) || 0; }
 // asig: "idEmpleado|fecha" -> código; dias: fecha -> turno (M T N S L)
 // Máximo de ausentes del día f (02/12/2026): la tercera parte de las personas disponibles ese día, hacia abajo.
@@ -81,9 +76,9 @@ function rachaAusencia(cods, asig, dias, empId, f) {
 function recomendarQuitar(emps, cods, asig, dias, totales, f) {
   const lista = emps.filter((e) => esAus(cods, asig[e.id + "|" + f]) && !["SS", "NAV"].includes(asig[e.id + "|" + f])).map((e) => {
     const c = asig[e.id + "|" + f];
-    return { e, c, vac: nivelQuitar(c), racha: rachaAusencia(cods, asig, dias, e.id, f), tot: diasDe(totales, e.id, c), tur: c === "V" ? ((totales[e.id] || {}).t || 0) : 0 };
+    return { e, c, vac: nivelQuitar(c), racha: rachaAusencia(cods, asig, dias, e.id, f), tot: diasDe(totales, e.id, c) };
   });
-  lista.sort((a, b) => a.vac - b.vac || b.tur - a.tur || b.tot - a.tot || a.e.orden - b.e.orden);
+  lista.sort((a, b) => a.vac - b.vac || b.tot - a.tot || a.e.orden - b.e.orden);
   return lista;
 }
 // Línea que se añade al aviso si el día f queda por encima del tercio (o null si no).
@@ -203,9 +198,7 @@ async function tercioDelCambio(sb, cambios, emps, dist) {
   const año = hoy.slice(0, 4);
   const pasadas = await leerTodo(() => sb.from("asignaciones").select("empleado_id,fecha,codigo").in("empleado_id", misIds).gte("fecha", año + "-01-01").lt("fecha", hoy).order("fecha").order("empleado_id"));
   const totales = {};
-  const bloquesV = {};
-  for (const r of pasadas) if (esAus(cods, r.codigo)) { const t = (totales[r.empleado_id] = totales[r.empleado_id] || { p: 0, v: 0, t: 0 }); if (esVac(r.codigo)) t.v++; else if (["AP", "CJ", "CH", "JS"].includes(r.codigo)) t.p++;
-    if (r.codigo === "V") { const b = (bloquesV[r.empleado_id] = bloquesV[r.empleado_id] || new Set()); b.add(bloqueDe(r.fecha, dist.letra)); t.t = b.size; } }
+  for (const r of pasadas) if (esAus(cods, r.codigo)) { const t = (totales[r.empleado_id] = totales[r.empleado_id] || { p: 0, v: 0 }); if (esVac(r.codigo)) t.v++; else if (["AP", "CJ", "CH", "JS"].includes(r.codigo)) t.p++; }
   for (const f of fechas.slice(0, 4)) {
     if (!["M", "T", "N"].includes(dias[f])) continue;   // el tercio solo cuenta en días de servicio
     const tercio = tercioDelDia(emps, cods, asig, f);

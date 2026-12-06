@@ -440,7 +440,7 @@ const esVac = c => c === "V" || VIEJAS_V.includes(c);
 const codigoVigente = (c, f) => VIEJAS_V.includes(c) ? f < CAMBIO_V : c === "V" ? f >= CAMBIO_V : true;
 const codigoParaDia = (c, f) => VIEJAS_V.includes(c) && f >= CAMBIO_V ? "V" : c;
 // Al superar el tercio se quitan primero los permisos (AP, CJ, CH, JS…; SS y NAV nunca), todos al mismo nivel,
-// y por último las vacaciones: hasta 2026, V3, luego V2 y por último V1; desde 2027, las V (ver recomendarQuitar).
+// y por último las vacaciones: hasta 2026, V3, luego V2 y por último V1; desde 2027, las V (primero quien más días de vacaciones lleva).
 const nivelQuitar = c => ({ V: 1, V3: 2, V2: 3, V1: 4 })[c] ?? 0;
 // Días ya disfrutados (anteriores a hoy) en el año actual, contados aparte: para las vacaciones, los días de vacaciones;
 // para el resto, el cómputo total de AP + CJ + CH + JS (quien más ha librado por estos días se quita antes).
@@ -449,17 +449,8 @@ function diasCogidos(empId, c) {
   const hoy = hoyStr(), y = +hoy.slice(0, 4), cuenta = esVac(c) ? esVac : (x => CUENTA_PERM.includes(x));
   return (S.infAnio[y] || []).filter(r => r.empleado_id === empId && r.fecha < hoy && cuenta(r.codigo)).length;
 }
-// Turnos de vacaciones (código V) ya disfrutados este año: cada turno de trabajo del ciclo (sus 2 mañanas, 2 tardes y 2 noches)
-// con al menos un día de V cuenta como 1 turno, aunque no se coja entero.
-function turnosCogidos(empId) {
-  const hoy = hoyStr(), y = +hoy.slice(0, 4), off = desfase(S.dist && S.dist.letra), t = new Set();
-  for (const r of S.infAnio[y] || []) if (r.empleado_id === empId && r.fecha < hoy && r.codigo === "V") t.add(Math.floor((diasDesde2026(r.fecha) - off) / 12));
-  return t.size;
-}
 // Texto que acompaña a cada persona en «quién debe quitarse».
-const detQuitar = x => { const pl = n => n === 1 ? "" : "s"; return x.c === "V"
-  ? `V · ${x.tur} turno${pl(x.tur)} y ${x.tot} día${pl(x.tot)} de vacaciones este año`
-  : `${x.c} · ${x.tot} día${pl(x.tot)} de ${esVac(x.c) ? "vacaciones" : "AP/CJ/CH/JS"} este año`; };
+const detQuitar = x => { const pl = n => n === 1 ? "" : "s"; return `${x.c} · ${x.tot} día${pl(x.tot)} de ${esVac(x.c) ? "vacaciones" : "AP/CJ/CH/JS"} este año`; };
 // Días de servicio seguidos de ausencia que incluyen el día f (los días libres del ciclo no cortan la racha).
 function rachaAusencia(empId, f, A = R.asig, D = R.dias) {
   const mas = (n) => { const [y, m, d] = f.split("-").map(Number), t = new Date(y, m - 1, d + n); return fechaStr(t.getFullYear(), t.getMonth(), t.getDate()); };
@@ -482,10 +473,9 @@ const SIN_QUITAR = ["SS", "NAV"];
 function recomendarQuitar(f, A = R.asig, D = R.dias) {
   const lista = S.emps.filter(e => esAus(A[e.id + "|" + f]) && !SIN_QUITAR.includes(A[e.id + "|" + f])).map(e => {
     const c = A[e.id + "|" + f];
-    return { e, c, vac: nivelQuitar(c), racha: rachaAusencia(e.id, f, A, D), tot: diasCogidos(e.id, c), tur: c === "V" ? turnosCogidos(e.id) : 0 };
+    return { e, c, vac: nivelQuitar(c), racha: rachaAusencia(e.id, f, A, D), tot: diasCogidos(e.id, c) };
   });
-  // V (desde 2027): primero quien más turnos de vacaciones lleva; con los mismos turnos, quien más días.
-  lista.sort((a, b) => a.vac - b.vac || b.tur - a.tur || b.tot - a.tot || a.e.orden - b.e.orden);
+  lista.sort((a, b) => a.vac - b.vac || b.tot - a.tot || a.e.orden - b.e.orden);
   return lista;
 }
 const trabajaR = (id, f) => { const c = R.asig[id + "|" + f]; return !c || !!(S.cods[c] && S.cods[c].cuenta_como_trabajo); };
@@ -717,7 +707,7 @@ function bloqueQuitar() {
   }
   return h("div", { class: "picoreco quitareco" }, h("div", { class: "pt" }, "Tercio superado: quién debe quitarse"),
     lineas.length ? lineas : h("div", { class: "pl" }, h("span", { class: "pv" }, S.y === +hoy.slice(0, 4) && S.m === +hoy.slice(5, 7) - 1 ? "Ningún día que queda de este mes supera el tercio." : "Ningún día de este mes supera el tercio.")),
-    h("small", { class: "det" }, "Solo días de hoy en adelante. Orden para quitarse: AP, CJ, CH y JS (todos igual); después las vacaciones (hasta 2026: V3, V2 y por último V1; desde 2027, V). SS y NAV cuentan en el tercio pero no salen aquí (su orden lo pone el equipo). Dentro de cada uno, primero quien más días lleva este año: AP + CJ + CH + JS se suman en un solo cómputo; las vacaciones se cuentan aparte. Con V, primero quien más turnos de vacaciones lleva y, con los mismos turnos, quien más días. Entre paréntesis, esos turnos y días. Toca un día para ver su resumen."));
+    h("small", { class: "det" }, "Solo días de hoy en adelante. Orden para quitarse: AP, CJ, CH y JS (todos igual); después las vacaciones (hasta 2026: V3, V2 y por último V1; desde 2027, V). SS y NAV cuentan en el tercio pero no salen aquí (su orden lo pone el equipo). Dentro de cada uno, primero quien más días lleva este año: AP + CJ + CH + JS se suman en un solo cómputo; las vacaciones se cuentan aparte. El número entre paréntesis son esos días. Toca un día para ver su resumen."));
 }
 
 const GRUPOS = [["a", "Vacaciones y permisos"], ["t", "Trabajo"], ["m", "Modificadores"], ["e", "Otros"]];
