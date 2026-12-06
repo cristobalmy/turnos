@@ -432,15 +432,13 @@ async function cargarAnio(y) {
   return rows;
 }
 const esAus = c => !!(c && S.cods[c] && S.cods[c].tipo === "Ausencia Justificada");
-// Vacaciones: hasta el 31/12/2026, V1, V2 y V3; desde el 1/1/2027, un solo código V (decisión del 06/12/2026).
-// Las V1, V2 y V3 ya puestas se quedan como están.
-const CAMBIO_V = "2027-01-01", VIEJAS_V = ["V1", "V2", "V3"];
+// Vacaciones: antes V1, V2 y V3; desde el 06/12/2026 un solo código V (decisión de Cristóbal). Las V1, V2 y V3 ya puestas
+// se quedan como están (y siguen contando), pero ya no se ofrecen al elegir código.
+const VIEJAS_V = ["V1", "V2", "V3"];
 const esVac = c => c === "V" || VIEJAS_V.includes(c);
-// Qué códigos de vacaciones se pueden elegir para un día; en «Varios días» que cruzan al año nuevo, V1/V2/V3 se guardan como V desde el 1/1.
-const codigoVigente = (c, f) => VIEJAS_V.includes(c) ? f < CAMBIO_V : c === "V" ? f >= CAMBIO_V : true;
-const codigoParaDia = (c, f) => VIEJAS_V.includes(c) && f >= CAMBIO_V ? "V" : c;
+const codigoVigente = c => !VIEJAS_V.includes(c);
 // Al superar el tercio se quitan primero los permisos (AP, CJ, CH, JS…; SS y NAV nunca), todos al mismo nivel,
-// y por último las vacaciones: hasta 2026, V3, luego V2 y por último V1; desde 2027, las V (primero quien más días de vacaciones lleva).
+// y por último las vacaciones: V (y las V3, V2 y V1 que aún queden, en ese orden); dentro, primero quien más días de vacaciones lleva.
 const nivelQuitar = c => ({ V: 1, V3: 2, V2: 3, V1: 4 })[c] ?? 0;
 // Días ya disfrutados (anteriores a hoy) en el año actual, contados aparte: para las vacaciones, los días de vacaciones;
 // para el resto, el cómputo total de AP + CJ + CH + JS (quien más ha librado por estos días se quita antes).
@@ -707,7 +705,7 @@ function bloqueQuitar() {
   }
   return h("div", { class: "picoreco quitareco" }, h("div", { class: "pt" }, "Tercio superado: quién debe quitarse"),
     lineas.length ? lineas : h("div", { class: "pl" }, h("span", { class: "pv" }, S.y === +hoy.slice(0, 4) && S.m === +hoy.slice(5, 7) - 1 ? "Ningún día que queda de este mes supera el tercio." : "Ningún día de este mes supera el tercio.")),
-    h("small", { class: "det" }, "Solo días de hoy en adelante. Orden para quitarse: AP, CJ, CH y JS (todos igual); después las vacaciones (hasta 2026: V3, V2 y por último V1; desde 2027, V). SS y NAV cuentan en el tercio pero no salen aquí (su orden lo pone el equipo). Dentro de cada uno, primero quien más días lleva este año: AP + CJ + CH + JS se suman en un solo cómputo; las vacaciones se cuentan aparte. El número entre paréntesis son esos días. Toca un día para ver su resumen."));
+    h("small", { class: "det" }, "Solo días de hoy en adelante. Orden para quitarse: AP, CJ, CH y JS (todos igual); después las vacaciones (V; las V3, V2 y V1 que aún queden, en ese orden). SS y NAV cuentan en el tercio pero no salen aquí (su orden lo pone el equipo). Dentro de cada uno, primero quien más días lleva este año: AP + CJ + CH + JS se suman en un solo cómputo; las vacaciones se cuentan aparte. El número entre paréntesis son esos días. Toca un día para ver su resumen."));
 }
 
 const GRUPOS = [["a", "Vacaciones y permisos"], ["t", "Trabajo"], ["m", "Modificadores"], ["e", "Otros"]];
@@ -755,9 +753,9 @@ function tocarDia(e, f) {
   abrirEdicion(e, a, b);
 }
 // Desplegables de códigos: un apartado por grupo; se abre el del código actual y, al abrir uno, se cierran los demás.
-function seccionesCodigos(emp, actual, elegir, f) {
+function seccionesCodigos(emp, actual, elegir) {
   const lista = GRUPOS.map(([tipo, titulo]) => {
-    const cs = Object.values(S.cods).filter(c => !c.oculto && (c.codigo === actual || !f || codigoVigente(c.codigo, f)) && grupoDe(c.codigo) === tipo && (esResp() || !c.solo_responsables) && !(c.codigo === "PICO" && emp.hace_pico === false));
+    const cs = Object.values(S.cods).filter(c => !c.oculto && (c.codigo === actual || codigoVigente(c.codigo)) && grupoDe(c.codigo) === tipo && (esResp() || !c.solo_responsables) && !(c.codigo === "PICO" && emp.hace_pico === false));
     if (!cs.length) return null;
     const det = h("details", { class: "grupo g-" + tipo, open: cs.some(c => c.codigo === actual) },
       h("summary", {}, h("span", { class: "gpunto" }), titulo, h("small", {}, String(cs.length))),
@@ -786,7 +784,7 @@ function abrirEdicion(emp, f, hasta) {
       h("div", {}, h("h3", {}, emp.nombre), h("p", { class: "sub" }, `${DLARGO[new Date(y, m - 1, d).getDay()]} ${d}/${m}/${y} · turno ${TURNO_NOMBRE[S.dias[f]] ? TURNO_NOMBRE[S.dias[f]].toLowerCase() : "?"}`)),
       h("button", { class: "btn mini varios", title: "Elegir hasta qué día", onclick: () => { S.rango = { emp, desde: f }; dlg.close(); toast(`Ahora toca el último día en la fila de ${emp.nombre}`, 3000); } }, h("span", { class: "vi" }, "📅"), "Varios días")),
     cand.length ? h("div", { class: "cand" }, "Candidatos a PICO (libres con su binomio ausente): " + cand.map(c => c.nombre).join(", ")) : null,
-    h("div", { class: "contenido" }, seccionesCodigos(emp, actual, elegir, f)),
+    h("div", { class: "contenido" }, seccionesCodigos(emp, actual, elegir)),
     emp.id === S.me.id ? bloqueNota(f) : null,
     h("div", { class: "fila" },
       h("button", { class: "btn sec", onclick: () => dlg.close() }, "Cerrar"),
@@ -811,23 +809,23 @@ function abrirEdicionRango(emp, desde, hasta) {
   const conCodigo = dias.filter(f => S.asig[emp.id + "|" + f]);
   const elegir = async (codigo, btn) => {
     let objetivo = dias;
-    const distintos = dias.filter(f => S.asig[emp.id + "|" + f] && S.asig[emp.id + "|" + f] !== codigoParaDia(codigo, f));
+    const distintos = dias.filter(f => S.asig[emp.id + "|" + f] && S.asig[emp.id + "|" + f] !== codigo);
     if (codigo && distintos.length) {
       const lista = distintos.map(f => `${fechaSem(f)} (${S.asig[emp.id + "|" + f]})`).join(", ");
       if (!confirm(`${distintos.length} día${pl(distintos.length)} ya tiene${distintos.length === 1 ? "" : "n"} otro código: ${lista}.\n\nAceptar = sustituirlo${distintos.length === 1 ? "" : "s"} por ${codigo}\nCancelar = dejarlo${distintos.length === 1 ? "" : "s"} como está${distintos.length === 1 ? "" : "n"}`))
         objetivo = dias.filter(f => !distintos.includes(f));
     }
-    if (codigo) objetivo = objetivo.filter(f => S.asig[emp.id + "|" + f] !== codigoParaDia(codigo, f));
+    if (codigo) objetivo = objetivo.filter(f => S.asig[emp.id + "|" + f] !== codigo);
     else objetivo = objetivo.filter(f => S.asig[emp.id + "|" + f]);
     if (!objetivo.length) { dlg.close(); toast("No había nada que cambiar"); return; }
     btn.disabled = true; msg.textContent = "Guardando…";
     const { error } = codigo
-      ? await sb.from("asignaciones").upsert(objetivo.map(f => ({ empleado_id: emp.id, fecha: f, codigo: codigoParaDia(codigo, f) })), { onConflict: "empleado_id,fecha" })
+      ? await sb.from("asignaciones").upsert(objetivo.map(f => ({ empleado_id: emp.id, fecha: f, codigo })), { onConflict: "empleado_id,fecha" })
       : await sb.from("asignaciones").delete().eq("empleado_id", emp.id).in("fecha", objetivo);
     if (error) { btn.disabled = false; msg.textContent = "No se pudo guardar: " + error.message; return; }
     for (const f of objetivo) {
       const k = emp.id + "|" + f;
-      if (codigo) { S.asig[k] = R.asig[k] = codigoParaDia(codigo, f); } else { delete S.asig[k]; delete R.asig[k]; }
+      if (codigo) { S.asig[k] = codigo; R.asig[k] = codigo; } else { delete S.asig[k]; delete R.asig[k]; }
       if (S.picos) { if (codigo === "PICO") S.picos.add(k); else S.picos.delete(k); }
     }
     dlg.close();
@@ -842,7 +840,7 @@ function abrirEdicionRango(emp, desde, hasta) {
     h("p", { class: "sub rango" }, h("b", {}, `${fechaSem(desde)} → ${fechaSem(hasta)}`), ` · ${dias.length} día${pl(dias.length)} de servicio`),
     h("div", { class: "rdias" }, dias.map(f => h("span", { class: "rd" + (S.asig[emp.id + "|" + f] ? " con" : "") }, fechaSem(f), S.asig[emp.id + "|" + f] ? h("small", {}, " " + S.asig[emp.id + "|" + f]) : null))),
     avisos.length ? h("small", { class: "det" }, avisos.join(" ")) : null,
-    h("div", { class: "contenido" }, seccionesCodigos(emp, "", elegir, desde)),
+    h("div", { class: "contenido" }, seccionesCodigos(emp, "", elegir)),
     msg,
     h("div", { class: "fila" },
       h("button", { class: "btn sec", onclick: () => dlg.close() }, "Cerrar"),

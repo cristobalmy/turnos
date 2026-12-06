@@ -45,10 +45,10 @@ function turnoCiclo(f, letra) {
 function diasCiclo(desde, hasta, letra) { const o = {}; for (let f = desde; f <= hasta; f = masDias(f, 1)) o[f] = turnoCiclo(f, letra); return o; }
 function masDias(f, n) { const p = f.split("-").map(Number); return new Date(Date.UTC(p[0], p[1] - 1, p[2] + n)).toISOString().slice(0, 10); }
 function esAus(cods, c) { return !!(c && cods[c] && cods[c].tipo === "Ausencia Justificada"); }
-// Vacaciones: hasta el 31/12/2026, V1, V2 y V3; desde el 1/1/2027, un solo código V (decisión del 06/12/2026).
+// Vacaciones: antes V1, V2 y V3; desde el 06/12/2026 un solo código V (las V1, V2 y V3 ya puestas siguen contando).
 function esVac(c) { return c === "V" || c === "V1" || c === "V2" || c === "V3"; }
 // Orden para quitarse: permisos (AP, CJ, CH, JS…; SS y NAV nunca salen), todos al mismo nivel, y por último vacaciones:
-// hasta 2026, V3, V2 y V1; desde 2027, V (primero quien más días de vacaciones lleva).
+// V (y las V3, V2 y V1 que aún queden, en ese orden); dentro de cada una, primero quien más días de vacaciones lleva.
 function nivelQuitar(c) { return c === "V" ? 1 : c === "V3" ? 2 : c === "V2" ? 3 : c === "V1" ? 4 : 0; }
 // totales[id] = { p: días de AP + CJ + CH + JS disfrutados este año (un solo cómputo), v: días de vacaciones }; se usa el que corresponde al código.
 function diasDe(totales, id, c) { const t = totales[id] || {}; return (esVac(c) ? t.v : t.p) || 0; }
